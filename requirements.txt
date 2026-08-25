@@ -1,0 +1,9 @@
+# Cài đặt toàn bộ thư viện cần thiết cho project:
+# pip install -r requirements.txt
+
+discord.py
+python-dotenv
+PyNaCl
+davey
+yt-dlp
+gTTS

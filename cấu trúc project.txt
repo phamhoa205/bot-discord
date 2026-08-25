@@ -1,0 +1,23 @@
+botdiscord/
+│
+├── .env
+├── .gitignore
+├── requirements.txt
+│
+├── bot.py
+│
+├── config/
+│   ├── __init__.py
+│   └── settings.py
+│
+├── events/
+│   ├── __init__.py
+│   ├── ready.py
+│   └── error.py
+│
+└── commands/
+    ├── __init__.py
+    ├── general.py
+    ├── voice.py
+    └── music.py
+    └── music_buttons.py
