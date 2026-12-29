@@ -1,4 +1,5 @@
 import asyncio
+import shlex
 import time
 
 from collections import defaultdict, deque
@@ -17,16 +18,15 @@ from .music_buttons import MusicControlView
 # =========================================================
 
 YTDL_OPTIONS = {
-    "format": "bestaudio[ext=webm]/bestaudio/best",
+    "format": "bestaudio[protocol^=http][ext=webm]/bestaudio[protocol^=http]/bestaudio/best",
     "skip_download": True,
     "quiet": True,
-    "no_warnings": True,
+    "no_warnings": False,
     "default_search": "ytsearch",
     "noplaylist": True,
-    "socket_timeout": 4,
-    "retries": 0,
-    "fragment_retries": 0,
-    "source_address": "0.0.0.0",
+    "socket_timeout": 10,
+    "retries": 1,
+    "fragment_retries": 1,
     "writethumbnail": False,
     "writesubtitles": False,
     "writeautomaticsub": False,
@@ -41,14 +41,13 @@ YTDL_OPTIONS = {
 
 YTDL_FLAT_OPTIONS = {
     "quiet": True,
-    "no_warnings": True,
+    "no_warnings": False,
     "default_search": "ytsearch",
     "skip_download": True,
     "extract_flat": True,
     "playlistend": None,
-    "socket_timeout": 5,
+    "socket_timeout": 10,
     "retries": 1,
-    "source_address": "0.0.0.0",
     "noplaylist": False,
 }
 
@@ -750,6 +749,13 @@ class Music(commands.Cog):
         if not audio_url:
             return []
 
+        print(
+            f"[YT-DLP] Format: "
+            f"ext={entry.get('ext')} "
+            f"acodec={entry.get('acodec')} "
+            f"protocol={entry.get('protocol')}"
+        )
+
         song = {
 
             "title": entry.get(
@@ -762,6 +768,10 @@ class Music(commands.Cog):
             "webpage_url": entry.get(
                 "webpage_url"
             ),
+
+            "http_headers": entry.get(
+                "http_headers"
+            ) or {},
 
             "requester": None,
         }
@@ -948,6 +958,40 @@ class Music(commands.Cog):
     # PLAY SONG
     # =====================================================
 
+    def build_ffmpeg_options(
+        self,
+        song,
+        position=None
+    ):
+
+        before_parts = []
+
+        if position is not None:
+            before_parts.append(
+                f"-ss {float(position):.3f}"
+            )
+
+        headers = song.get("http_headers") or {}
+        user_agent = headers.get("User-Agent")
+
+        if user_agent:
+            before_parts.append(
+                f"-user_agent {shlex.quote(user_agent)}"
+            )
+
+        before_parts.append(
+            "-reconnect 1 "
+            "-reconnect_streamed 1 "
+            "-reconnect_delay_max 5"
+        )
+
+        return {
+            "before_options": " ".join(
+                before_parts
+            ),
+            "options": "-vn",
+        }
+
     def play_song(
         self,
         ctx,
@@ -975,10 +1019,16 @@ class Music(commands.Cog):
 
         try:
 
+            ffmpeg_options = (
+                self.build_ffmpeg_options(
+                    song
+                )
+            )
+
             audio_source = (
                 discord.FFmpegPCMAudio(
                     song["url"],
-                    **FFMPEG_OPTIONS
+                    **ffmpeg_options
                 )
             )
 
@@ -1230,17 +1280,12 @@ class Music(commands.Cog):
 
         try:
 
-            seek_options = {
-
-                "before_options": (
-                    f"-ss {position:.3f} "
-                    "-reconnect 1 "
-                    "-reconnect_streamed 1 "
-                    "-reconnect_delay_max 5"
-                ),
-
-                "options": "-vn"
-            }
+            seek_options = (
+                self.build_ffmpeg_options(
+                    song,
+                    position=position
+                )
+            )
 
             audio_source = (
                 discord.FFmpegPCMAudio(
@@ -2971,17 +3016,12 @@ class Music(commands.Cog):
 
         voice_client.stop()
 
-        seek_options = {
-
-            "before_options": (
-                f"-ss {seconds} "
-                "-reconnect 1 "
-                "-reconnect_streamed 1 "
-                "-reconnect_delay_max 5"
-            ),
-
-            "options": "-vn"
-        }
+        seek_options = (
+            self.build_ffmpeg_options(
+                current_song,
+                position=seconds
+            )
+        )
 
         try:
 
