@@ -1,8 +1,10 @@
 import asyncio
+import os
 import shlex
 import time
 
 from collections import defaultdict, deque
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qsl, urlparse
 
@@ -11,6 +13,39 @@ from discord.ext import commands
 import yt_dlp
 
 from .music_buttons import MusicControlView
+
+
+# =========================================================
+# COOKIES & LOCAL BIN CONFIG
+# =========================================================
+
+PROJECT_ROOT = (
+    Path(__file__).resolve().parent.parent
+)
+
+COOKIES_FILE = PROJECT_ROOT / "cookies.txt"
+
+LOCAL_BIN_DIR = PROJECT_ROOT / ".local" / "bin"
+
+if LOCAL_BIN_DIR.is_dir():
+    current_path = os.environ.get("PATH", "")
+    local_bin_str = str(LOCAL_BIN_DIR)
+    if local_bin_str not in current_path.split(os.pathsep):
+        os.environ["PATH"] = (
+            f"{local_bin_str}{os.pathsep}{current_path}"
+            if current_path
+            else local_bin_str
+        )
+
+
+def _with_cookies(options):
+
+    opts = dict(options)
+
+    if COOKIES_FILE.exists():
+        opts["cookiefile"] = str(COOKIES_FILE)
+
+    return opts
 
 
 # =========================================================
@@ -593,7 +628,7 @@ class Music(commands.Cog):
             def extract():
 
                 with yt_dlp.YoutubeDL(
-                    options
+                    _with_cookies(options)
                 ) as ytdl:
 
                     return ytdl.extract_info(
@@ -772,6 +807,10 @@ class Music(commands.Cog):
             "http_headers": entry.get(
                 "http_headers"
             ) or {},
+
+            "cookies": entry.get(
+                "cookies"
+            ),
 
             "requester": None,
         }
@@ -977,6 +1016,14 @@ class Music(commands.Cog):
         if user_agent:
             before_parts.append(
                 f"-user_agent {shlex.quote(user_agent)}"
+            )
+
+        cookies = song.get("cookies")
+
+        if cookies:
+            header_value = f"Cookie: {cookies}\r\n"
+            before_parts.append(
+                f"-headers {shlex.quote(header_value)}"
             )
 
         before_parts.append(
