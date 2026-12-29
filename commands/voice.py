@@ -6,6 +6,7 @@ import time
 import discord
 from discord.ext import commands
 from gtts import gTTS
+import wavelink
 
 from config.settings import (
     TTS_LANGUAGE,
@@ -55,6 +56,19 @@ class Voice(commands.Cog):
             return None
 
         return guild.voice_client
+
+    def is_voice_connected(
+        self,
+        voice_client
+    ):
+
+        if voice_client is None:
+            return False
+
+        if isinstance(voice_client, wavelink.Player):
+            return bool(voice_client.connected)
+
+        return bool(voice_client.is_connected())
 
     # =====================================================
     # GET MUSIC COG
@@ -180,7 +194,7 @@ class Voice(commands.Cog):
 
             return False
 
-        if not voice_client.is_connected():
+        if not self.is_voice_connected(voice_client):
 
             print(
                 f"[TTS] Guild {guild_id}: "
@@ -636,9 +650,19 @@ class Voice(commands.Cog):
 
         channel_name = (
             voice_client.channel.name
+            if voice_client.channel
+            else "Voice Channel"
         )
 
+        if isinstance(voice_client, wavelink.Player):
+            voice_client.queue.clear()
+            voice_client.queue.mode = wavelink.QueueMode.normal
+
         await voice_client.disconnect()
+
+        music_cog = self.get_music_cog()
+        if music_cog is not None:
+            await music_cog.refresh_music_panel(ctx.guild.id)
 
         await ctx.send(
             f"👋 Đã rời "

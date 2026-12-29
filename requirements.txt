@@ -5,6 +5,5 @@ discord.py
 python-dotenv
 PyNaCl
 davey==0.1.6
-yt-dlp[default]
-deno
+wavelink>=3.5.0
 gTTS

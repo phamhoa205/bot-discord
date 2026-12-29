@@ -24,6 +24,29 @@ if TOKEN is None:
 
 
 # =========================================================
+# LAVALINK v4 CONFIG
+# =========================================================
+
+# Node công cộng Lavalink v4 mặc định (dự phòng khi chưa cấu hình ENV).
+# Khuyến nghị đặt LAVALINK_URI và LAVALINK_PASSWORD trong .env hoặc
+# tab Biến môi trường trên Wispbyte.
+#
+LAVALINK_URI = (
+    os.getenv(
+        "LAVALINK_URI",
+        "https://lava-v4.ajieblogs.eu.org:443",
+    ).strip()
+)
+
+LAVALINK_PASSWORD = (
+    os.getenv(
+        "LAVALINK_PASSWORD",
+        "https://dsc.gg/ajidevserver",
+    ).strip()
+)
+
+
+# =========================================================
 # VOICE / TTS CONFIG
 # =========================================================
 
