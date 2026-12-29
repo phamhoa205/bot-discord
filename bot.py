@@ -1,3 +1,55 @@
+#phần code để tải các thư viện khi up lên server: Monkey Network vì phần Startup Command không edit được.
+"""
+# Import thư viện sys để làm việc với Python interpreter và đường dẫn module
+import sys
+
+# Import subprocess để chạy các lệnh bên ngoài, ở đây dùng để chạy pip install
+import subprocess
+
+# Import Path để xử lý đường dẫn file/thư mục
+from pathlib import Path
+
+
+# Lấy đường dẫn đến file requirements.txt
+# __file__ là đường dẫn của file bot.py hiện tại
+requirements_file = Path(__file__).parent / "requirements.txt"
+
+# Tạo thư mục .packages để chứa các thư viện Python được cài đặt
+packages_dir = Path(__file__).parent / ".packages"
+
+
+# Kiểm tra xem file requirements.txt có tồn tại hay không
+if requirements_file.exists():
+
+    # Kiểm tra thư mục discord trong .packages
+    # Dùng để xác định thư viện discord.py đã được cài đặt chưa
+    discord_check = packages_dir / "discord"
+
+    # Nếu chưa có thư viện discord.py thì tiến hành cài đặt
+    if not discord_check.exists():
+
+        # Hiển thị thông báo trên Console
+        print("Installing required packages...")
+
+        # Chạy lệnh pip install để cài đặt các thư viện trong requirements.txt
+        subprocess.check_call([
+            sys.executable,          # Sử dụng Python interpreter hiện tại
+            "-m",                    # Chạy module pip
+            "pip",
+            "install",
+            "--no-cache-dir",        # Không lưu cache để tiết kiệm dung lượng
+            "--target",              # Chỉ định thư mục cài đặt
+            str(packages_dir),       # Cài thư viện vào thư mục .packages
+            "-r",                    # Đọc danh sách thư viện từ file
+            str(requirements_file)   # Đường dẫn đến requirements.txt
+        ])
+
+    # Thêm thư mục .packages vào đường dẫn tìm kiếm module của Python
+    # Nhờ đó Python có thể import các thư viện vừa cài đặt
+    sys.path.insert(0, str(packages_dir))
+"""
+
+# Import thư viện discord.py sau khi đã đảm bảo thư viện được cài đặt
 import discord
 from discord.ext import commands
 

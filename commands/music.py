@@ -2,6 +2,7 @@ import asyncio
 import time
 
 from collections import defaultdict, deque
+from types import SimpleNamespace
 from urllib.parse import parse_qsl, urlparse
 
 import discord
@@ -80,6 +81,7 @@ CACHE_TTL = 300
 class Music(commands.Cog):
 
     def __init__(self, bot):
+
         self.bot = bot
 
         # -------------------------------------------------
@@ -96,6 +98,11 @@ class Music(commands.Cog):
 
         # -------------------------------------------------
         # MANUAL ACTIONS
+        #
+        # seek
+        # stop
+        # skip
+        # tts
         # -------------------------------------------------
 
         self.manual_actions = defaultdict(set)
@@ -122,31 +129,120 @@ class Music(commands.Cog):
 
         # -------------------------------------------------
         # MUSIC PANEL
-        #
-        # guild_id -> Message
         # -------------------------------------------------
 
         self.music_panels = {}
+
+        # -------------------------------------------------
+        # PLAYBACK POSITION
+        # -------------------------------------------------
+
+        self.playback_started_at = {}
+
+        self.playback_offset = defaultdict(
+            float
+        )
 
     # =====================================================
     # QUEUE
     # =====================================================
 
-    def get_queue(self, guild_id):
+    def get_queue(
+        self,
+        guild_id
+    ):
 
         return self.queues[guild_id]
+
+    # =====================================================
+    # PLAYBACK POSITION
+    # =====================================================
+
+    def get_playback_position(
+        self,
+        guild_id
+    ):
+
+        offset = self.playback_offset.get(
+            guild_id,
+            0.0
+        )
+
+        started_at = self.playback_started_at.get(
+            guild_id
+        )
+
+        if started_at is not None:
+
+            offset += (
+                time.monotonic()
+                - started_at
+            )
+
+        return max(
+            0.0,
+            offset
+        )
+
+    def start_playback_position(
+        self,
+        guild_id,
+        position=0.0
+    ):
+
+        self.playback_offset[
+            guild_id
+        ] = max(
+            0.0,
+            float(position)
+        )
+
+        self.playback_started_at[
+            guild_id
+        ] = time.monotonic()
+
+    def pause_playback_position(
+        self,
+        guild_id
+    ):
+
+        position = self.get_playback_position(
+            guild_id
+        )
+
+        self.playback_offset[
+            guild_id
+        ] = position
+
+        self.playback_started_at.pop(
+            guild_id,
+            None
+        )
+
+    def reset_playback_position(
+        self,
+        guild_id
+    ):
+
+        self.playback_started_at.pop(
+            guild_id,
+            None
+        )
+
+        self.playback_offset[
+            guild_id
+        ] = 0.0
 
     # =====================================================
     # MUSIC PANEL
     # =====================================================
 
-    async def send_music_panel(self, ctx):
+    async def send_music_panel(
+        self,
+        ctx
+    ):
 
         guild_id = ctx.guild.id
-
-        # -------------------------------------------------
-        # Xóa panel cũ
-        # -------------------------------------------------
 
         old_panel = self.music_panels.get(
             guild_id
@@ -165,26 +261,14 @@ class Music(commands.Cog):
                 None
             )
 
-        # -------------------------------------------------
-        # Tạo View
-        # -------------------------------------------------
-
         view = MusicControlView(
             self.bot,
             guild_id
         )
 
-        # -------------------------------------------------
-        # Embed
-        # -------------------------------------------------
-
         embed = self.create_nowplaying_embed(
             guild_id
         )
-
-        # -------------------------------------------------
-        # Send panel
-        # -------------------------------------------------
 
         message = await ctx.send(
             embed=embed,
@@ -212,12 +296,6 @@ class Music(commands.Cog):
         )
 
         try:
-
-            # -------------------------------------------------
-            # Quan trọng:
-            # Tạo View mới để button Pause/Resume
-            # cập nhật đúng trạng thái.
-            # -------------------------------------------------
 
             view = MusicControlView(
                 self.bot,
@@ -256,10 +334,6 @@ class Music(commands.Cog):
             guild_id
         )
 
-        # -------------------------------------------------
-        # Không có bài
-        # -------------------------------------------------
-
         if current_song is None:
 
             embed = discord.Embed(
@@ -293,10 +367,6 @@ class Music(commands.Cog):
 
             return embed
 
-        # -------------------------------------------------
-        # Voice Status
-        # -------------------------------------------------
-
         guild = self.bot.get_guild(
             guild_id
         )
@@ -325,10 +395,6 @@ class Music(commands.Cog):
 
             status = "⏹️ Đã dừng"
 
-        # -------------------------------------------------
-        # Embed
-        # -------------------------------------------------
-
         embed = discord.Embed(
             title="🎵 Tôm Bot Music",
             description=(
@@ -338,30 +404,19 @@ class Music(commands.Cog):
             color=discord.Color.blue()
         )
 
-        # -------------------------------------------------
-        # Queue
-        # -------------------------------------------------
-
         embed.add_field(
             name="📋 Queue",
             value=f"{len(queue)} bài",
             inline=True
         )
 
-        # -------------------------------------------------
-        # Requester
-        # -------------------------------------------------
-
         requester = current_song.get(
             "requester"
         )
 
         if requester:
-
             requester_text = requester.mention
-
         else:
-
             requester_text = "Không rõ"
 
         embed.add_field(
@@ -369,10 +424,6 @@ class Music(commands.Cog):
             value=requester_text,
             inline=True
         )
-
-        # -------------------------------------------------
-        # Loop
-        # -------------------------------------------------
 
         embed.add_field(
             name="🔁 Loop",
@@ -383,10 +434,6 @@ class Music(commands.Cog):
             ),
             inline=True
         )
-
-        # -------------------------------------------------
-        # Next Song
-        # -------------------------------------------------
 
         if queue:
 
@@ -434,10 +481,6 @@ class Music(commands.Cog):
                     search
                 )
 
-                # -------------------------------------------------
-                # youtu.be
-                # -------------------------------------------------
-
                 if "youtu.be" in parsed.netloc:
 
                     video_id = parsed.path.strip(
@@ -449,10 +492,6 @@ class Music(commands.Cog):
                         return (
                             f"youtube:{video_id}"
                         )
-
-                # -------------------------------------------------
-                # youtube.com
-                # -------------------------------------------------
 
                 if "youtube.com" in parsed.netloc:
 
@@ -610,7 +649,6 @@ class Music(commands.Cog):
         )
 
         if cached is not None:
-
             return cached
 
         start = time.perf_counter()
@@ -632,10 +670,6 @@ class Music(commands.Cog):
 
         if not data:
             return []
-
-        # -------------------------------------------------
-        # Entries
-        # -------------------------------------------------
 
         if "entries" in data:
 
@@ -662,17 +696,9 @@ class Music(commands.Cog):
         if not entry:
             return []
 
-        # -------------------------------------------------
-        # Audio URL
-        # -------------------------------------------------
-
         audio_url = entry.get(
             "url"
         )
-
-        # -------------------------------------------------
-        # Resolve lần 2
-        # -------------------------------------------------
 
         if not audio_url:
 
@@ -724,10 +750,6 @@ class Music(commands.Cog):
         if not audio_url:
             return []
 
-        # -------------------------------------------------
-        # Song
-        # -------------------------------------------------
-
         song = {
 
             "title": entry.get(
@@ -768,7 +790,6 @@ class Music(commands.Cog):
         start = time.perf_counter()
 
         if options is None:
-
             options = YTDL_FLAT_OPTIONS
 
         data = await self.run_ytdlp(
@@ -943,7 +964,7 @@ class Music(commands.Cog):
 
             print(
                 f"[MUSIC] Guild {guild_id}: "
-                f"Voice Client không tồn tại."
+                "Voice Client không tồn tại."
             )
 
             return False
@@ -994,6 +1015,22 @@ class Music(commands.Cog):
                 )
 
             # -------------------------------------------------
+            # TTS
+            # -------------------------------------------------
+
+            if (
+                "tts"
+                in self.manual_actions[guild_id]
+            ):
+
+                print(
+                    f"[MUSIC] Guild {guild_id}: "
+                    "Callback bỏ qua sau TTS."
+                )
+
+                return
+
+            # -------------------------------------------------
             # SEEK
             # -------------------------------------------------
 
@@ -1008,7 +1045,7 @@ class Music(commands.Cog):
 
                 print(
                     f"[MUSIC] Guild {guild_id}: "
-                    f"Callback bỏ qua sau SEEK."
+                    "Callback bỏ qua sau SEEK."
                 )
 
                 return
@@ -1028,7 +1065,7 @@ class Music(commands.Cog):
 
                 print(
                     f"[MUSIC] Guild {guild_id}: "
-                    f"Callback bỏ qua sau STOP."
+                    "Callback bỏ qua sau STOP."
                 )
 
                 return
@@ -1046,9 +1083,13 @@ class Music(commands.Cog):
                     guild_id
                 ].discard("skip")
 
+                self.reset_playback_position(
+                    guild_id
+                )
+
                 print(
                     f"[MUSIC] Guild {guild_id}: "
-                    f"Callback bỏ qua LOOP sau SKIP."
+                    "Callback bỏ qua LOOP sau SKIP."
                 )
 
                 asyncio.run_coroutine_threadsafe(
@@ -1061,6 +1102,10 @@ class Music(commands.Cog):
             # -------------------------------------------------
             # KẾT THÚC BÀI
             # -------------------------------------------------
+
+            self.reset_playback_position(
+                guild_id
+            )
 
             print(
                 f"[MUSIC] Guild {guild_id}: "
@@ -1108,6 +1153,10 @@ class Music(commands.Cog):
                 after=after_playing
             )
 
+            self.start_playback_position(
+                guild_id
+            )
+
         except Exception as error:
 
             print(
@@ -1148,6 +1197,585 @@ class Music(commands.Cog):
         )
 
         return True
+
+    # =====================================================
+    # PLAY SONG FROM POSITION
+    #
+    # Dùng để resume music sau TTS.
+    #
+    # QUAN TRỌNG:
+    # Callback ở đây phải xử lý TTS / STOP / SKIP
+    # giống play_song().
+    # =====================================================
+
+    async def play_song_from_position(
+        self,
+        guild,
+        song,
+        position
+    ):
+
+        guild_id = guild.id
+
+        voice_client = (
+            guild.voice_client
+        )
+
+        if (
+            voice_client is None
+            or not voice_client.is_connected()
+        ):
+
+            return False
+
+        try:
+
+            seek_options = {
+
+                "before_options": (
+                    f"-ss {position:.3f} "
+                    "-reconnect 1 "
+                    "-reconnect_streamed 1 "
+                    "-reconnect_delay_max 5"
+                ),
+
+                "options": "-vn"
+            }
+
+            audio_source = (
+                discord.FFmpegPCMAudio(
+                    song["url"],
+                    **seek_options
+                )
+            )
+
+        except Exception as error:
+
+            print(
+                f"[TTS RESUME FFMPEG ERROR] "
+                f"Guild {guild_id}: {error}"
+            )
+
+            return False
+
+        # -------------------------------------------------
+        # Context giả để play_next có guild + author.
+        # -------------------------------------------------
+
+        requester = song.get(
+            "requester"
+        )
+
+        fake_ctx = SimpleNamespace(
+            guild=guild,
+            author=(
+                requester
+                or guild.me
+            )
+        )
+
+        # -------------------------------------------------
+        # CALLBACK
+        #
+        # Đây là phần FIX QUAN TRỌNG NHẤT.
+        # -------------------------------------------------
+
+        def after_resume(error):
+
+            if error:
+
+                print(
+                    f"[TTS RESUME PLAYER ERROR] "
+                    f"Guild {guild_id}: {error}"
+                )
+
+            # =================================================
+            # TTS
+            #
+            # Khi JOIN / LEAVE / !speak:
+            #
+            # music bị stop
+            #       ↓
+            # TTS chạy
+            #       ↓
+            # music resume bằng function này
+            #
+            # Nếu callback cũ chạy trong lúc TTS đang
+            # chuẩn bị stop music lần nữa, TUYỆT ĐỐI
+            # không được gọi play_next().
+            # =================================================
+
+            if (
+                "tts"
+                in self.manual_actions[guild_id]
+            ):
+
+                print(
+                    f"[MUSIC] Guild {guild_id}: "
+                    "Callback resume bỏ qua sau TTS."
+                )
+
+                return
+
+            # =================================================
+            # STOP
+            # =================================================
+
+            if (
+                "stop"
+                in self.manual_actions[guild_id]
+            ):
+
+                self.manual_actions[
+                    guild_id
+                ].discard("stop")
+
+                self.reset_playback_position(
+                    guild_id
+                )
+
+                print(
+                    f"[MUSIC] Guild {guild_id}: "
+                    "Callback resume bỏ qua sau STOP."
+                )
+
+                return
+
+            # =================================================
+            # SKIP
+            # =================================================
+
+            if (
+                "skip"
+                in self.manual_actions[guild_id]
+            ):
+
+                self.manual_actions[
+                    guild_id
+                ].discard("skip")
+
+                self.reset_playback_position(
+                    guild_id
+                )
+
+                print(
+                    f"[MUSIC] Guild {guild_id}: "
+                    "Callback resume bỏ qua sau SKIP."
+                )
+
+                asyncio.run_coroutine_threadsafe(
+                    self.play_next(fake_ctx),
+                    self.bot.loop
+                )
+
+                return
+
+            # =================================================
+            # MUSIC THỰC SỰ KẾT THÚC
+            # =================================================
+
+            self.reset_playback_position(
+                guild_id
+            )
+
+            print(
+                f"[MUSIC] Guild {guild_id}: "
+                "Resume music đã kết thúc."
+            )
+
+            # =================================================
+            # LOOP
+            # =================================================
+
+            if self.loop_modes[guild_id]:
+
+                asyncio.run_coroutine_threadsafe(
+                    self.play_loop_song(
+                        fake_ctx,
+                        song
+                    ),
+                    self.bot.loop
+                )
+
+                return
+
+            # =================================================
+            # NEXT
+            # =================================================
+
+            asyncio.run_coroutine_threadsafe(
+                self.play_next(fake_ctx),
+                self.bot.loop
+            )
+
+        # -------------------------------------------------
+        # Set current song.
+        # -------------------------------------------------
+
+        self.current_songs[
+            guild_id
+        ] = song
+
+        try:
+
+            voice_client.play(
+                audio_source,
+                after=after_resume
+            )
+
+            self.start_playback_position(
+                guild_id,
+                position
+            )
+
+        except Exception as error:
+
+            print(
+                f"[TTS RESUME PLAY ERROR] "
+                f"Guild {guild_id}: {error}"
+            )
+
+            return False
+
+        print(
+            f"[TTS] Guild {guild_id}: "
+            f"Resume music từ "
+            f"{position:.2f}s"
+        )
+
+        await self.refresh_music_panel(
+            guild_id
+        )
+
+        return True
+
+    # =====================================================
+    # PREPARE MUSIC FOR TTS
+    # =====================================================
+
+    async def prepare_for_tts(
+        self,
+        guild
+    ):
+
+        guild_id = guild.id
+
+        voice_client = (
+            guild.voice_client
+        )
+
+        current_song = (
+            self.current_songs.get(
+                guild_id
+            )
+        )
+
+        if (
+            voice_client is None
+            or current_song is None
+        ):
+
+            return None
+
+        was_playing = (
+            voice_client.is_playing()
+        )
+
+        was_paused = (
+            voice_client.is_paused()
+        )
+
+        if not was_playing and not was_paused:
+
+            return None
+
+        # -------------------------------------------------
+        # Lưu vị trí.
+        # -------------------------------------------------
+
+        position = self.get_playback_position(
+            guild_id
+        )
+
+        # -------------------------------------------------
+        # Đánh dấu TTS TRƯỚC khi stop.
+        # -------------------------------------------------
+
+        self.manual_actions[
+            guild_id
+        ].add(
+            "tts"
+        )
+
+        self.playback_offset[
+            guild_id
+        ] = position
+
+        self.playback_started_at.pop(
+            guild_id,
+            None
+        )
+
+        print(
+            f"[TTS] Guild {guild_id}: "
+            f"Stopping music at "
+            f"{position:.2f}s"
+        )
+
+        # -------------------------------------------------
+        # STOP MUSIC SOURCE
+        # -------------------------------------------------
+
+        try:
+
+            voice_client.stop()
+
+        except Exception as error:
+
+            print(
+                f"[TTS MUSIC STOP ERROR] "
+                f"Guild {guild_id}: {error}"
+            )
+
+        return {
+
+            "song": current_song.copy(),
+
+            "position": position,
+
+            "was_playing": was_playing,
+
+            "was_paused": was_paused,
+        }
+
+    # =====================================================
+    # RESUME MUSIC AFTER TTS
+    # =====================================================
+
+    async def resume_after_tts(
+        self,
+        guild,
+        music_state
+    ):
+
+        guild_id = guild.id
+
+        # -------------------------------------------------
+        # Không có music state.
+        # -------------------------------------------------
+
+        if music_state is None:
+
+            self.manual_actions[
+                guild_id
+            ].discard("tts")
+
+            return
+
+        # -------------------------------------------------
+        # Nếu trước TTS không phát:
+        #
+        # Ví dụ music đang pause.
+        #
+        # Không tự resume.
+        # -------------------------------------------------
+
+        if not music_state.get(
+            "was_playing"
+        ):
+
+            self.manual_actions[
+                guild_id
+            ].discard("tts")
+
+            return
+
+        # -------------------------------------------------
+        # Kiểm tra bot còn ở Voice.
+        # -------------------------------------------------
+
+        voice_client = (
+            guild.voice_client
+        )
+
+        if (
+            voice_client is None
+            or not voice_client.is_connected()
+        ):
+
+            self.manual_actions[
+                guild_id
+            ].discard("tts")
+
+            return
+
+        # -------------------------------------------------
+        # Nếu current song đã bị xóa.
+        #
+        # Trường hợp !stop trong lúc TTS.
+        # -------------------------------------------------
+
+        current_song = (
+            self.current_songs.get(
+                guild_id
+            )
+        )
+
+        if current_song is None:
+
+            print(
+                f"[TTS] Guild {guild_id}: "
+                "Music đã bị stop trong lúc TTS."
+            )
+
+            self.manual_actions[
+                guild_id
+            ].discard("tts")
+
+            return
+
+        song = music_state.get(
+            "song"
+        )
+
+        if song is None:
+
+            self.manual_actions[
+                guild_id
+            ].discard("tts")
+
+            return
+
+        # -------------------------------------------------
+        # Nếu bài hiện tại đã bị đổi.
+        # -------------------------------------------------
+
+        old_webpage = song.get(
+            "webpage_url"
+        )
+
+        current_webpage = current_song.get(
+            "webpage_url"
+        )
+
+        if (
+            old_webpage
+            and current_webpage
+            and old_webpage != current_webpage
+        ):
+
+            print(
+                f"[TTS] Guild {guild_id}: "
+                "Bài nhạc đã thay đổi."
+            )
+
+            self.manual_actions[
+                guild_id
+            ].discard("tts")
+
+            return
+
+        position = float(
+            music_state.get(
+                "position",
+                0.0
+            )
+        )
+
+        # -------------------------------------------------
+        # Nếu user !stop trong lúc TTS.
+        # -------------------------------------------------
+
+        if (
+            "stop"
+            in self.manual_actions[guild_id]
+        ):
+
+            print(
+                f"[TTS] Guild {guild_id}: "
+                "Stop detected, không resume."
+            )
+
+            self.manual_actions[
+                guild_id
+            ].discard("tts")
+
+            return
+
+        # -------------------------------------------------
+        # Nếu user skip trong lúc TTS.
+        # -------------------------------------------------
+
+        if (
+            "skip"
+            in self.manual_actions[guild_id]
+        ):
+
+            print(
+                f"[TTS] Guild {guild_id}: "
+                "Skip detected, không resume."
+            )
+
+            self.manual_actions[
+                guild_id
+            ].discard("tts")
+
+            return
+
+        # -------------------------------------------------
+        # Xóa TTS flag TRƯỚC khi play source mới.
+        #
+        # Điều này rất quan trọng.
+        # -------------------------------------------------
+
+        self.manual_actions[
+            guild_id
+        ].discard("tts")
+
+        # -------------------------------------------------
+        # Nếu VoiceClient vẫn còn audio:
+        # stop trước khi play music.
+        # -------------------------------------------------
+
+        if (
+            voice_client.is_playing()
+            or voice_client.is_paused()
+        ):
+
+            try:
+
+                voice_client.stop()
+
+            except Exception:
+                pass
+
+            await asyncio.sleep(
+                0.05
+            )
+
+        # -------------------------------------------------
+        # Resume.
+        # -------------------------------------------------
+
+        success = await self.play_song_from_position(
+            guild,
+            song,
+            position
+        )
+
+        if not success:
+
+            print(
+                f"[TTS] Guild {guild_id}: "
+                "Không thể resume music."
+            )
+
+        else:
+
+            print(
+                f"[TTS] Guild {guild_id}: "
+                "Music resumed successfully."
+            )
 
     # =====================================================
     # LOOP PLAY
@@ -1212,6 +1840,10 @@ class Music(commands.Cog):
                 None
             )
 
+            self.reset_playback_position(
+                guild_id
+            )
+
             await self.refresh_music_panel(
                 guild_id
             )
@@ -1231,9 +1863,13 @@ class Music(commands.Cog):
                 None
             )
 
+            self.reset_playback_position(
+                guild_id
+            )
+
             print(
                 f"[MUSIC] Guild {guild_id}: "
-                f"Queue đã hết."
+                "Queue đã hết."
             )
 
             await self.refresh_music_panel(
@@ -1241,10 +1877,6 @@ class Music(commands.Cog):
             )
 
             return
-
-        # -------------------------------------------------
-        # Next song
-        # -------------------------------------------------
 
         next_song = queue.popleft()
 
@@ -1269,10 +1901,6 @@ class Music(commands.Cog):
         print(
             "================================================"
         )
-
-        # -------------------------------------------------
-        # Lazy Load
-        # -------------------------------------------------
 
         if not next_song.get("url"):
 
@@ -1327,7 +1955,7 @@ class Music(commands.Cog):
         )
 
     # =====================================================
-    # ADD SONGS
+    # ADD SONGS TO QUEUE
     # =====================================================
 
     async def add_songs_to_queue(
@@ -1485,10 +2113,6 @@ class Music(commands.Cog):
             "⚡ Đang phân tích yêu cầu..."
         )
 
-        # -------------------------------------------------
-        # Multi line
-        # -------------------------------------------------
-
         raw_lines = search.split(
             "\n"
         )
@@ -1530,20 +2154,12 @@ class Music(commands.Cog):
             time.perf_counter()
         )
 
-        # -------------------------------------------------
-        # Process
-        # -------------------------------------------------
-
         for q in queries:
 
             is_playlist = (
                 "list=" in q.lower()
                 or "playlist?" in q.lower()
             )
-
-            # -------------------------------------------------
-            # Playlist
-            # -------------------------------------------------
 
             if is_playlist:
 
@@ -1583,10 +2199,6 @@ class Music(commands.Cog):
                             )
 
                             total_added += 1
-
-            # -------------------------------------------------
-            # Single song
-            # -------------------------------------------------
 
             else:
 
@@ -1640,10 +2252,6 @@ class Music(commands.Cog):
             f"{elapsed_process:.2f}s"
         )
 
-        # -------------------------------------------------
-        # Nothing found
-        # -------------------------------------------------
-
         if (
             not first_resolved_song
             and not lazy_queue
@@ -1655,10 +2263,6 @@ class Music(commands.Cog):
                     "hoặc playlist nào hợp lệ."
                 )
             )
-
-        # -------------------------------------------------
-        # Queue
-        # -------------------------------------------------
 
         async with self.guild_locks[
             guild_id
@@ -1696,10 +2300,6 @@ class Music(commands.Cog):
                 guild_id
             )
         )
-
-        # -------------------------------------------------
-        # Embed
-        # -------------------------------------------------
 
         embed = discord.Embed(
 
@@ -1766,10 +2366,6 @@ class Music(commands.Cog):
             embed=embed
         )
 
-        # -------------------------------------------------
-        # Panel
-        # -------------------------------------------------
-
         await self.send_music_panel(
             ctx
         )
@@ -1802,6 +2398,10 @@ class Music(commands.Cog):
             return await ctx.send(
                 "ℹ️ Hiện tại không có bài nhạc nào đang phát."
             )
+
+        self.pause_playback_position(
+            ctx.guild.id
+        )
 
         voice_client.pause()
 
@@ -1839,6 +2439,13 @@ class Music(commands.Cog):
             )
 
         voice_client.resume()
+
+        self.start_playback_position(
+            ctx.guild.id,
+            self.playback_offset[
+                ctx.guild.id
+            ]
+        )
 
         await self.refresh_music_panel(
             ctx.guild.id
@@ -1892,6 +2499,10 @@ class Music(commands.Cog):
             guild_id
         ].add(
             "skip"
+        )
+
+        self.reset_playback_position(
+            guild_id
         )
 
         voice_client.stop()
@@ -2075,6 +2686,10 @@ class Music(commands.Cog):
             guild_id
         )
 
+        position = self.get_playback_position(
+            guild_id
+        )
+
         embed = discord.Embed(
             title="🎵 Now Playing",
             description=(
@@ -2101,6 +2716,14 @@ class Music(commands.Cog):
             inline=True
         )
 
+        embed.add_field(
+            name="⏱️ Vị trí",
+            value=self.format_duration(
+                position
+            ),
+            inline=True
+        )
+
         requester = current_song.get(
             "requester"
         )
@@ -2119,6 +2742,43 @@ class Music(commands.Cog):
 
         await ctx.send(
             embed=embed
+        )
+
+    # =====================================================
+    # FORMAT DURATION
+    # =====================================================
+
+    def format_duration(
+        self,
+        seconds
+    ):
+
+        seconds = max(
+            0,
+            int(seconds)
+        )
+
+        hours, remainder = divmod(
+            seconds,
+            3600
+        )
+
+        minutes, secs = divmod(
+            remainder,
+            60
+        )
+
+        if hours > 0:
+
+            return (
+                f"{hours:02d}:"
+                f"{minutes:02d}:"
+                f"{secs:02d}"
+            )
+
+        return (
+            f"{minutes:02d}:"
+            f"{secs:02d}"
         )
 
     # =====================================================
@@ -2205,7 +2865,7 @@ class Music(commands.Cog):
             )
 
         # -------------------------------------------------
-        # Parse
+        # Parse timestamp
         # -------------------------------------------------
 
         try:
@@ -2291,10 +2951,6 @@ class Music(commands.Cog):
                 "`!seek 1:02:30`"
             )
 
-        # -------------------------------------------------
-        # Pause state
-        # -------------------------------------------------
-
         was_paused = (
             voice_client.is_paused()
         )
@@ -2305,11 +2961,15 @@ class Music(commands.Cog):
             "seek"
         )
 
-        voice_client.stop()
+        self.playback_offset[
+            guild_id
+        ] = seconds
 
-        # -------------------------------------------------
-        # Seek FFmpeg
-        # -------------------------------------------------
+        self.playback_started_at[
+            guild_id
+        ] = time.monotonic()
+
+        voice_client.stop()
 
         seek_options = {
 
@@ -2349,10 +3009,6 @@ class Music(commands.Cog):
                 "❌ Không thể tua bài hát."
             )
 
-        # -------------------------------------------------
-        # Callback
-        # -------------------------------------------------
-
         def after_seek(error):
 
             if error:
@@ -2376,15 +3032,16 @@ class Music(commands.Cog):
                 self.bot.loop
             )
 
-        # -------------------------------------------------
-        # Play
-        # -------------------------------------------------
-
         try:
 
             voice_client.play(
                 audio_source,
                 after=after_seek
+            )
+
+            self.start_playback_position(
+                guild_id,
+                seconds
             )
 
         except Exception as error:
@@ -2404,13 +3061,13 @@ class Music(commands.Cog):
                 "❌ Không thể phát lại từ vị trí mới."
             )
 
-        # -------------------------------------------------
-        # Restore pause
-        # -------------------------------------------------
-
         if was_paused:
 
             voice_client.pause()
+
+            self.pause_playback_position(
+                guild_id
+            )
 
         await self.refresh_music_panel(
             guild_id
@@ -2428,11 +3085,6 @@ class Music(commands.Cog):
 
         if voice_client is None:
             return
-
-        # -------------------------------------------------
-        # Nếu loop bật:
-        # phát lại chính bài hiện tại
-        # -------------------------------------------------
 
         if self.loop_modes[
             ctx.guild.id
@@ -2487,9 +3139,23 @@ class Music(commands.Cog):
                 None
             )
 
+            self.reset_playback_position(
+                guild_id
+            )
+
             self.loop_modes[
                 guild_id
             ] = False
+
+            # -------------------------------------------------
+            # TTS flag phải xóa.
+            # -------------------------------------------------
+
+            self.manual_actions[
+                guild_id
+            ].discard(
+                "tts"
+            )
 
             if (
                 voice_client.is_playing()

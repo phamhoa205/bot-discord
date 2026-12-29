@@ -27,16 +27,6 @@ if TOKEN is None:
 # VOICE / TTS CONFIG
 # =========================================================
 
-# Câu nói thêm vào sau tên người dùng khi họ vào Voice.
-#
-# Ví dụ:
-# "đã sang campuchia"
-# "đã nhập ngũ"
-# "đã gia nhập"
-#
-VOICE_JOIN_MESSAGE = "đã sang campuchia"
-
-
 # Ngôn ngữ TTS.
 #
 # "vi" = Tiếng Việt
