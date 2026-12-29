@@ -1,7 +1,12 @@
 import asyncio
 import os
+import platform
 import shlex
+import shutil
+import stat
+import sys
 import time
+import urllib.request
 
 from collections import defaultdict, deque
 from pathlib import Path
@@ -25,7 +30,14 @@ PROJECT_ROOT = (
 
 COOKIES_FILE = PROJECT_ROOT / "cookies.txt"
 
+YTDLP_CACHE_DIR = PROJECT_ROOT / ".ytdlp_cache"
+
 LOCAL_BIN_DIR = PROJECT_ROOT / ".local" / "bin"
+
+QUICKJS_LINUX_URL = (
+    "https://github.com/quickjs-ng/quickjs/"
+    "releases/latest/download/qjs-linux-x86_64"
+)
 
 if LOCAL_BIN_DIR.is_dir():
     current_path = os.environ.get("PATH", "")
@@ -36,6 +48,54 @@ if LOCAL_BIN_DIR.is_dir():
             if current_path
             else local_bin_str
         )
+
+
+def _ensure_quickjs():
+
+    existing = shutil.which("qjs") or shutil.which("quickjs")
+    if existing:
+        return existing
+
+    local_qjs = LOCAL_BIN_DIR / "qjs"
+    if local_qjs.is_file():
+        return str(local_qjs)
+
+    if (
+        sys.platform.startswith("linux")
+        and platform.machine().lower() in ("x86_64", "amd64")
+    ):
+        try:
+            LOCAL_BIN_DIR.mkdir(parents=True, exist_ok=True)
+            tmp_path = local_qjs.with_suffix(".tmp")
+            print("[YT-DLP] Downloading lightweight QuickJS runtime...")
+            urllib.request.urlretrieve(
+                QUICKJS_LINUX_URL,
+                str(tmp_path),
+            )
+            tmp_path.chmod(
+                stat.S_IRWXU
+                | stat.S_IRGRP
+                | stat.S_IXGRP
+                | stat.S_IROTH
+                | stat.S_IXOTH
+            )
+            tmp_path.replace(local_qjs)
+            print(f"[YT-DLP] QuickJS installed: {local_qjs}")
+            return str(local_qjs)
+        except Exception as error:
+            print(f"[YT-DLP] QuickJS download failed (fallback to deno): {error}")
+
+    return None
+
+
+QUICKJS_PATH = _ensure_quickjs()
+
+if QUICKJS_PATH:
+    JS_RUNTIMES = {"quickjs": {"path": QUICKJS_PATH}}
+    print(f"[YT-DLP] JS runtime: quickjs ({QUICKJS_PATH})")
+else:
+    JS_RUNTIMES = {"deno": {}}
+    print("[YT-DLP] JS runtime: deno")
 
 
 def _with_cookies(options):
@@ -62,6 +122,17 @@ YTDL_OPTIONS = {
     "socket_timeout": 10,
     "retries": 1,
     "fragment_retries": 1,
+    "cachedir": str(YTDLP_CACHE_DIR),
+    "js_runtimes": JS_RUNTIMES,
+    "extractor_args": {
+        "youtube": {
+            "skip": [
+                "hls",
+                "dash",
+                "translated_subs",
+            ],
+        },
+    },
     "writethumbnail": False,
     "writesubtitles": False,
     "writeautomaticsub": False,
@@ -83,6 +154,7 @@ YTDL_FLAT_OPTIONS = {
     "playlistend": None,
     "socket_timeout": 10,
     "retries": 1,
+    "cachedir": str(YTDLP_CACHE_DIR),
     "noplaylist": False,
 }
 
@@ -105,7 +177,7 @@ FFMPEG_OPTIONS = {
 # CACHE CONFIG
 # =========================================================
 
-CACHE_TTL = 300
+CACHE_TTL = 900
 
 
 # =========================================================
