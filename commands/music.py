@@ -23,6 +23,8 @@ class Music(commands.Cog):
         self.guild_locks = defaultdict(asyncio.Lock)
         self.music_panels: dict[int, discord.Message] = {}
         self.tts_switching: set[int] = set()
+        self.tts_playing: set[int] = set()
+        self.tts_done_futures: dict[int, asyncio.Future] = {}
 
     # =====================================================
     # HELPERS
@@ -444,6 +446,9 @@ class Music(commands.Cog):
             return
 
         guild_id = player.guild.id
+        if guild_id in self.tts_playing:
+            return
+
         print(
             f"[MUSIC] Guild {guild_id}: "
             f"Đang phát: {payload.track.title} "
@@ -464,6 +469,16 @@ class Music(commands.Cog):
 
         # Bỏ qua khi đang tạm chuyển sang discord.VoiceClient để đọc TTS
         if guild_id in self.tts_switching:
+            return
+
+        # Nếu đang phát TTS trực tiếp trên Wavelink:
+        # bỏ qua event 'replaced' của bài nhạc trước đó,
+        # còn khi track TTS kết thúc thì đánh thức Future ngay lập tức.
+        if guild_id in self.tts_playing:
+            if payload.reason != "replaced":
+                future = self.tts_done_futures.get(guild_id)
+                if future is not None and not future.done():
+                    future.set_result(payload.reason)
             return
 
         # Bỏ qua khi bài bị thay thế bằng play(..., replace=True) hoặc stop()
