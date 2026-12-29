@@ -1,7 +1,10 @@
 import asyncio
+import re
 import time
 from collections import defaultdict
+from urllib.parse import parse_qs, quote, urlparse
 
+import aiohttp
 import discord
 from discord.ext import commands
 import wavelink
@@ -172,6 +175,83 @@ class Music(commands.Cog):
             return None
 
     # =====================================================
+    # YOUTUBE URL CLEANER & OEMBED FALLBACK
+    # =====================================================
+
+    def clean_youtube_url(self, query: str) -> tuple[str, bool]:
+        """Làm sạch link YouTube (bỏ ?si=..., &feature=..., v.v.).
+
+        Trả về (clean_query, is_youtube_video).
+        """
+        text = query.strip()
+        if not text.startswith(("http://", "https://")):
+            return text, False
+
+        try:
+            parsed = urlparse(text)
+        except Exception:
+            return text, False
+
+        host = (parsed.netloc or "").lower()
+        path = parsed.path or ""
+
+        # youtu.be/<VIDEO_ID>?si=...
+        if host in ("youtu.be", "www.youtu.be"):
+            video_id = path.strip("/").split("/")[0]
+            if re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+                return f"https://youtu.be/{video_id}", True
+            return text, False
+
+        # youtube.com / m.youtube.com / music.youtube.com
+        if host == "youtube.com" or host.endswith(".youtube.com"):
+            params = parse_qs(parsed.query)
+
+            # /watch?v=<VIDEO_ID>&...
+            if path == "/watch" and "v" in params and params["v"]:
+                video_id = params["v"][0]
+                if re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+                    return f"https://www.youtube.com/watch?v={video_id}", True
+
+            # /shorts/<VIDEO_ID> hoặc /live/<VIDEO_ID> hoặc /embed/<VIDEO_ID>
+            match = re.match(
+                r"^/(?:shorts|live|embed)/([A-Za-z0-9_-]{11})(?:/|$)",
+                path,
+            )
+            if match:
+                video_id = match.group(1)
+                return f"https://www.youtube.com/watch?v={video_id}", True
+
+            # /playlist?list=<LIST_ID>&si=...
+            if path == "/playlist" and "list" in params and params["list"]:
+                list_id = params["list"][0]
+                return f"https://www.youtube.com/playlist?list={list_id}", False
+
+        return text, False
+
+    async def fetch_youtube_title(self, clean_url: str) -> str | None:
+        """Lấy tiêu đề video YouTube qua YouTube oEmbed API."""
+        oembed_url = (
+            "https://www.youtube.com/oembed"
+            f"?url={quote(clean_url, safe='')}&format=json"
+        )
+        timeout = aiohttp.ClientTimeout(total=8)
+
+        try:
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.get(oembed_url) as response:
+                    if response.status != 200:
+                        print(
+                            f"[OEMBED] HTTP {response.status} cho {clean_url}"
+                        )
+                        return None
+                    data = await response.json()
+                    title = (data.get("title") or "").strip()
+                    return title or None
+        except Exception as error:
+            print(f"[OEMBED ERROR] {clean_url}: {error}")
+            return None
+
+    # =====================================================
     # SEARCH TRACKS
     # =====================================================
 
@@ -183,34 +263,73 @@ class Music(commands.Cog):
         if not query:
             return []
 
+        clean_query, is_youtube_video = self.clean_youtube_url(query)
+        if clean_query != query:
+            print(f"[WAVELINK] Cleaned URL: {clean_query}")
+
         start = time.perf_counter()
+        results = None
 
         try:
-            results = await wavelink.Playable.search(query)
+            results = await wavelink.Playable.search(clean_query)
         except Exception as error:
-            print(f"[WAVELINK SEARCH ERROR] Query='{query}': {error}")
-            return []
+            print(f"[WAVELINK SEARCH ERROR] Query='{clean_query}': {error}")
 
         elapsed = time.perf_counter() - start
 
-        if not results:
-            print(f"[WAVELINK] Không tìm thấy ({elapsed:.2f}s): {query}")
-            return []
+        if results:
+            if isinstance(results, wavelink.Playlist):
+                tracks = list(results.tracks)
+                print(
+                    f"[WAVELINK] Playlist ({elapsed:.2f}s): "
+                    f"{results.name} ({len(tracks)} bài)"
+                )
+                return tracks
 
-        if isinstance(results, wavelink.Playlist):
-            tracks = list(results.tracks)
+            track = results[0]
             print(
-                f"[WAVELINK] Playlist ({elapsed:.2f}s): "
-                f"{results.name} ({len(tracks)} bài)"
+                f"[WAVELINK] Resolve ({elapsed:.2f}s): "
+                f"{track.title} [{track.source}]"
             )
-            return tracks
+            return [track]
 
-        track = results[0]
-        print(
-            f"[WAVELINK] Resolve ({elapsed:.2f}s): "
-            f"{track.title} [{track.source}]"
-        )
-        return [track]
+        # -------------------------------------------------
+        # FALLBACK: Nếu link YouTube trả về rỗng (node bị chặn YouTube),
+        # lấy tiêu đề qua oEmbed rồi tìm trên SoundCloud.
+        # -------------------------------------------------
+        if is_youtube_video:
+            print(
+                f"[WAVELINK FALLBACK] Không tìm được YouTube ({elapsed:.2f}s), "
+                f"thử lấy tiêu đề oEmbed cho: {clean_query}"
+            )
+            title = await self.fetch_youtube_title(clean_query)
+            if title:
+                print(
+                    f"[WAVELINK FALLBACK] Tìm trên SoundCloud: {title}"
+                )
+                try:
+                    sc_results = await wavelink.Playable.search(
+                        title,
+                        source=wavelink.TrackSource.SoundCloud,
+                    )
+                    if sc_results:
+                        if isinstance(sc_results, wavelink.Playlist):
+                            sc_track = sc_results.tracks[0]
+                        else:
+                            sc_track = sc_results[0]
+                        total_elapsed = time.perf_counter() - start
+                        print(
+                            f"[WAVELINK FALLBACK] SoundCloud OK "
+                            f"({total_elapsed:.2f}s): {sc_track.title}"
+                        )
+                        return [sc_track]
+                except Exception as error:
+                    print(
+                        f"[WAVELINK FALLBACK ERROR] SoundCloud '{title}': {error}"
+                    )
+
+        print(f"[WAVELINK] Không tìm thấy ({elapsed:.2f}s): {clean_query}")
+        return []
 
     # =====================================================
     # MUSIC PANEL
